@@ -161,7 +161,7 @@
     setStatus('Загрузка состояния аккаунта…');
 
     try {
-      const { data, error } = await client.from(TABLE).select('state').eq('user_id', user.id).maybeSingle();
+      const { data, error } = await client.from(TABLE).select('state, updated_at').eq('user_id', user.id).maybeSingle();
       if (error) throw error;
       const localEntries = readLocalEntries();
 
@@ -182,12 +182,23 @@
       }
 
       const cloudEntries = getRawState(data.state);
+      const cloudRevision = String(data.updated_at || JSON.stringify(data.state));
+      const reloadMarkerKey = `trainer_cloud_reload:${user.id}`;
       if (statesMatch(localEntries, cloudEntries)) {
         syncEnabled = true;
+        sessionStorage.removeItem(reloadMarkerKey);
         setStatus('Синхронизация готова');
         return;
       }
 
+      if (sessionStorage.getItem(reloadMarkerKey) === cloudRevision) {
+        syncEnabled = true;
+        setStatus('Облачные данные загружены');
+        await pushState();
+        return;
+      }
+
+      sessionStorage.setItem(reloadMarkerKey, cloudRevision);
       applyRawState(cloudEntries);
       syncEnabled = true;
       setStatus(`Облачные данные загружены · ${user.email || 'Google'}`);
